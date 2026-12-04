@@ -7,8 +7,9 @@ All three films in one world: https://youtu.be/R2otmal-P-A (4K, 3:12, code in [q
 The source code of [QtPass](https://qtpass.org) as a solar system. Every
 class is a planet, its size the lines of its `.cpp`, `.h` and `.ui`
 together, circling the sun in order of age: the 2014 classes close in, the
-2026 ones in a wide outer ring. A class split off another is born as that
-planet's moon and drifts out to its own orbit; a class that is deleted falls
+2026 ones in a wide outer ring. A class split off another buds out of that
+planet like a drop, pinches off and drifts out to its own orbit; a class that
+is deleted falls
 into the sun, and the sun swallows it with a gulp and grows a little.
 Releases are shockwaves from the sun, and each planet is banded by its own
 source: one band per stretch of lines, bright where they are long, dark where
@@ -46,6 +47,8 @@ history as a canyon wall) and [qtpass-city](https://github.com/annejan/qtpass-ci
 - `build_scene.py`: builds the system in Blender and renders it, setting
   every planet, orbit, label and shockwave, the sun and the belt for each
   frame
+- `liquid.py`: planets that touch run together like drops, so a class split
+  off another buds out of its donor and pinches off (`LIQUID=0` turns it off)
 - `camcheck.py`: lists frames where a planet comes too close to the camera
 - `cards.py`: Lato title cards with the QtPass logo, and the scrolling commit
   log, as transparent PNGs

@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import system as S  # noqa: E402
 import timeline as TL  # noqa: E402
+from liquid import Liquid  # noqa: E402
 
 FPS, FRAMES = TL.FPS, TL.FRAMES
 LATO = os.path.join(HERE, "assets", "fonts", "Lato-Regular.ttf")
@@ -348,6 +349,7 @@ class Planet:
         if S.DONOR.get(k):
             drift = min(max((frame - TL.BIRTH[k]) / TL.DRIFT, 0.0), 1.0)
         dead = 1.0 if k not in TL.DEATH or frame < TL.DEATH[k] else 0.0
+        self.ob.visible_shadow = bool(dead)  # falling into the lamp, it would black out the system
         self.orbit_glow.default_value = 0.12 * on * drift * dead
         self.orbit.hide_render = not (on and drift * dead > 0)
         # names: on the big planets (fewer of them the further out the
@@ -561,6 +563,7 @@ class Scene:
         self.planets = [Planet(k, self.camera.ob) for k in S.ORDER]
         self.waves = Shockwaves()
         self.belt = Belt()
+        self.liquid = Liquid(self.planets)
 
     def update(self, f):
         cam = self.camera.set(f)
@@ -570,6 +573,8 @@ class Scene:
         self.belt.update(f)
         for p in self.planets:
             p.update(f, cam)
+        if os.environ.get("LIQUID", "1") != "0":
+            self.liquid.update()  # planets that touch run together
 
 
 def main():
