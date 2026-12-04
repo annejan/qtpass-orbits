@@ -19,6 +19,8 @@ D = json.load(open(os.path.join(HERE, "data", "files.json")))
 PATHS, SAMPLES = D["paths"], D["samples"]
 TAGS = json.load(open(os.path.join(HERE, "data", "tags.json")))
 PROFILES = json.load(open(os.path.join(HERE, "data", "profiles.json")))  # the planets' bands
+TESTS = json.load(open(os.path.join(HERE, "data", "tests.json")))  # lines of tests per sample
+TITLES = json.load(open(os.path.join(HERE, "data", "titles.json")))  # what a merge merged
 TIMES = [s["t"] for s in SAMPLES]
 DONOR_MIN = 40   # lines a donor must lose in the same commit
 RENAMES = {"dialog": "configdialog", "progressindicator": "qprogressindicator"}
@@ -71,6 +73,24 @@ ORDER = sorted(BORN, key=lambda k: (BORN[k], -SIZES[BORN[k]][k]))
 ORBIT = {k: 4.2 + 1.25 * math.sqrt(n) * 1.6 for n, k in enumerate(ORDER)}
 PHASE = {k: (n * 2.39996) % (2 * math.pi) for n, k in enumerate(ORDER)}  # golden angle
 TILT = {k: 0.07 * math.sin(n * 1.7) for n, k in enumerate(ORDER)}  # a slight inclination
+
+
+def _ringed():
+    """The class with the largest .ui gets a ring, banded by that .ui: the
+    last stretch of its profile (.cpp, then .h, then .ui)."""
+    ui = {_KEY[int(i)]: n for i, n in SAMPLES[-1]["files"].items()
+          if PATHS[int(i)].endswith(".ui")}
+    k = max(ui, key=ui.get)
+    bands = PROFILES[k]
+    return k, bands[-max(len(bands) * ui[k] // SIZES[-1][k], 8):]
+
+
+RINGED, RING_BANDS = _ringed()
+
+
+def subject(i):
+    """What commit i says it did: a merge's pull request title, if it has one."""
+    return TITLES.get(SAMPLES[i]["rev"], SAMPLES[i]["subject"])
 
 
 def sample_at(t):

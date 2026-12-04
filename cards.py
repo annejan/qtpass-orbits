@@ -3,6 +3,8 @@
 
 cards.py WIDTH HEIGHT OUTDIR  -> OUTDIR/card_NN.png + OUTDIR/cards.txt
 (cards.txt: one "file start duration fade-out-at" line per card, seconds)
+and the commit log for the lower left corner, one strip per frame:
+OUTDIR/log_NNNN.png + OUTDIR/log.txt ("pattern x y").
 """
 import sys
 
@@ -84,8 +86,65 @@ def translated(cards):
             for (t0, t1, layout, _, _), (big, small) in zip(cards, words)]
 
 
+# ---------------------------------------------------------------- the log
+LOG_ROWS = 4      # lines on screen at once
+LOG_LIFE = 5.5    # seconds a line stays
+
+
+def log_row(w, lh, size, head, msg):
+    """One line of the log: who split off whom, and what the commit said."""
+    img = Image.new("RGBA", (w, lh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    hf = ImageFont.truetype(SMALL_FACE, size)
+    mf = ImageFont.truetype(BIG_FACE, size)
+    y = (lh - size) // 2 - int(size * 0.12)
+    d.text((0, y), head, font=hf, fill=INK)
+    x = d.textlength(head, font=hf) + size * 0.8
+    if msg:
+        if x + d.textlength(msg, font=mf) > w:
+            while msg and x + d.textlength(msg + "…”", font=mf) > w:
+                msg = msg[:-1]
+            msg = msg.rstrip() + "…”"
+        d.text((x, y), msg, font=mf, fill=(*INK[:3], 190))
+    alpha = img.getchannel("A").filter(ImageFilter.GaussianBlur(size * 0.18))
+    shadow = Image.new("RGBA", (w, lh), (0, 0, 0, 0))
+    shadow.putalpha(alpha.point(lambda v: int(v * 0.6)))
+    return Image.alpha_composite(shadow, img)
+
+
+def log_strips(w, h, out):
+    """The log scrolls: a new line comes in at the bottom and pushes the
+    older ones up and out."""
+    fps = timeline.FPS
+    lh, size = int(h * 0.044), int(h * 0.027)
+    sw, sh = int(w * 0.7), lh * (LOG_ROWS + 1)
+    rows = [(f, log_row(sw, lh, size, head, msg)) for f, head, msg in timeline.log()]
+
+    def ease(u):
+        u = min(max(u, 0.0), 1.0)
+        return u * u * (3 - 2 * u)
+
+    for frame in range(1, timeline.FRAMES + 1):
+        strip = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+        for n, (f, img) in enumerate(rows):
+            age = (frame - f) / fps
+            if not 0 <= age < LOG_LIFE:
+                continue
+            up = sum(ease((frame - g) / (0.3 * fps)) for g, _ in rows[n + 1:] if g <= frame)
+            a = ease(age / 0.35) * ease(LOG_LIFE - age) * ease(LOG_ROWS - up) * (1 - 0.15 * min(up, 3))
+            if a <= 0.01:
+                continue
+            row = img.copy()
+            row.putalpha(img.getchannel("A").point(lambda v: int(v * a)))
+            strip.alpha_composite(row, (0, int(sh - lh * (1 + up))))
+        strip.save(f"{out}/log_{frame:04d}.png", compress_level=1)
+    open(f"{out}/log.txt", "w").write(
+        f"{out}/log_%04d.png {int(w * 0.06)} {h - int(h * 0.075) - sh}\n")
+
+
 def main():
     w, h, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+    log_strips(w, h, out)
     lines = []
     for i, (t0, t1, layout, big, small) in enumerate(translated(CARDS)):
         path = f"{out}/card_{i:02d}.png"

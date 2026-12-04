@@ -11,7 +11,7 @@ from datetime import datetime
 import system as S
 
 FPS = 24
-SECONDS = 85
+SECONDS = 89
 FRAMES = SECONDS * FPS
 
 
@@ -19,8 +19,8 @@ def ts(day):
     return datetime.fromisoformat(day).timestamp()
 
 
-# The calendar: (second, date). Seven quiet years go by in a blink; the
-# splits get room.
+# The calendar: (second, date). Seven quiet years go by in eight seconds,
+# long enough to hear how quiet; the splits get room.
 NOW = ts(datetime.fromtimestamp(S.TIMES[-1]).date().isoformat()) + 86400
 KEYS = [
     (0, ts("2014-07-30")), (3, ts("2014-07-30")),      # the first commit
@@ -31,13 +31,13 @@ KEYS = [
     (18, ts("2018-04-01")),                             # datahelpers shatters
     (19.5, ts("2018-09-20")),
     (21.5, ts("2018-10-01")),                           # QtPass pulled off
-    (26, ts("2026-03-01")),                             # seven years, a blink
-    (33, ts("2026-05-31")),                             # spring: growth
-    (36, ts("2026-06-20")),
-    (39, ts("2026-09-14")),
-    (47, ts("2026-09-19")),                             # eight in two days
-    (50, ts("2026-09-27")),
-    (56, NOW),
+    (30, ts("2026-03-01")),                             # seven years
+    (37, ts("2026-05-31")),                             # spring: growth
+    (40, ts("2026-06-20")),
+    (43, ts("2026-09-14")),
+    (51, ts("2026-09-19")),                             # eight in two days
+    (54, ts("2026-09-27")),
+    (60, NOW),
     (SECONDS, NOW),
 ]
 
@@ -164,6 +164,97 @@ def releases():
     return [(frame_of_date(t), name) for name, t in S.TAGS if t <= NOW + 86400]
 
 
+# ---------------------------------------------------------------- quiet
+# The seven quiet years, from the data: how few commits land around each
+# frame, between 2019 and the day 2026 wakes up. The sun dims by it and the
+# crickets sing by it.
+
+def _quiet():
+    idx = [S.sample_at(date_at(f)) for f in range(FRAMES + 2)]
+    half = int(0.75 * FPS)
+    dens = [idx[min(f + half, FRAMES)] - idx[max(f - half, 1)] for f in range(FRAMES + 2)]
+    f0 = frame_of_date(ts("2019-01-01"))
+    wake = next(f for f in range(frame_of_date(ts("2025-01-01")), FRAMES) if dens[f] >= 30)
+    raw = [1 - min(dens[f] / 120.0, 1.0) if f0 <= f < wake else 0.0 for f in range(FRAMES + 2)]
+    w = int(0.5 * FPS)
+    q = [sum(raw[max(f - w, 0):f + w + 1]) / (2 * w + 1) if f < wake else 0.0
+         for f in range(FRAMES + 2)]
+    return q, wake
+
+
+QUIET, WAKE = _quiet()   # 0..1 per frame, and the frame 2026 hits
+YEARS = [(frame_of_date(ts(f"{y}-01-01")), y) for y in range(2019, 2026)]
+
+
+# ---------------------------------------------------------------- the sun
+# A dead class falls into the sun, and the sun eats it: a flare, a gulp,
+# and it is that many lines bigger.
+MEALS = sorted((int(f + FALL), S.SIZES[S.DIED[k] - 1][k], k) for k, f in DEATH.items())
+SUN_GROWTH = 0.0055   # volume per line swallowed
+
+
+def sun(frame):
+    """(radius, flare 0..1, light 0..1) of the sun at a frame."""
+    eaten, flare, bulge = 0.0, 0.0, 0.0
+    for f, n, _ in MEALS:
+        age = (frame - f) / FPS
+        if age < 0:
+            continue
+        eaten += n * _ease(age / 0.6)
+        flare = max(flare, math.exp(-age * 2.5))
+        bulge += 0.1 * math.exp(-age * 3.5) * math.cos(age * 16)
+    wake = (frame - WAKE) / FPS
+    if wake >= 0:
+        flare = max(flare, math.exp(-wake * 1.5))
+    r = (1 + SUN_GROWTH * eaten) ** (1 / 3) * (1 + bulge)
+    return r, flare, 1 - 0.65 * QUIET[min(max(int(frame), 0), FRAMES + 1)]
+
+
+# ---------------------------------------------------------------- the belt
+# The tests are not classes of the app, so no planets: a belt of rocks
+# round the whole system, one for every ROCK_LINES lines under tests/.
+ROCK_LINES = 50
+BELT = S.ORBIT[S.ORDER[-1]] + 2.6   # radius, outside the youngest orbit
+
+
+def _rocks():
+    out, last = [0.0], 0.0
+    for f in range(1, FRAMES + 2):
+        last += (S.TESTS[S.sample_at(date_at(f))] / ROCK_LINES - last) * 0.12
+        out.append(last)
+    return out
+
+
+ROCKS = _rocks()   # how many rocks there are at every frame (eased)
+
+
+def rock_born(i):
+    """Sample at which the tests first reach rock i's lines."""
+    return next(j for j, n in enumerate(S.TESTS) if n >= (i + 1) * ROCK_LINES)
+
+
+# ---------------------------------------------------------------- the log
+def log():
+    """(frame, head, message) for the corner of the screen: what the commit
+    behind every split and every death said, and the quiet years going by."""
+    rows = []
+    for i in sorted(set(S.BORN[k] for k in S.DONOR) | set(S.DIED.values())):
+        f, msg = frame_of_date(S.TIMES[i]), "“" + S.subject(i) + "”"
+        donors = {}
+        for k in S.ORDER:
+            if S.BORN[k] == i and k in S.DONOR:
+                donors.setdefault(S.DONOR[k], []).append(S.DISPLAY[k])
+        for d, moons in donors.items():
+            rows.append((f, ", ".join(moons) + " ← " + S.DISPLAY[d], msg))
+            msg = ""
+        for k, j in S.DIED.items():
+            if j == i:
+                rows.append((f, "† " + S.DISPLAY[k], msg))
+                msg = ""
+    rows += [(f, str(y), ". .") for f, y in YEARS]
+    return sorted(rows, key=lambda r: r[0])
+
+
 # ---------------------------------------------------------------- camera
 # (second, camera xyz, target xyz, lens, follow): follow 0..1 pulls the
 # camera along with MainWindow.
@@ -174,14 +265,14 @@ CAMERA = [
     (12.5, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 30, 1.0),     # at MainWindow, the split
     (15.0, (2.0, -16.0, 7.0), (0.0, 0.0, 0.0), 26, 0.0),
     (21.5, (4.0, -18.0, 8.0), (0.0, 0.0, 0.0), 26, 0.0),
-    (26.0, (-8.0, -22.0, 9.0), (0.0, 0.0, 0.0), 24, 0.0),   # seven years
-    (36.0, (-10.0, -21.0, 8.0), (0.0, 0.0, 0.0), 24, 0.0),  # growth, outward
-    (40.0, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 26, 1.0),      # down to MainWindow
-    (47.0, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 24, 1.0),      # moons tearing off
-    (49.0, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 24, 1.0),
-    (52.0, (1.0, -9.0, 15.0), (0.0, 0.0, 0.0), 24, 0.0),     # climbing out, over the plane
-    (60.0, (9.0, -24.0, 10.0), (0.0, 0.0, 0.0), 26, 0.0),    # the whole system
-    (72.0, (22.0, -18.0, 12.0), (0.0, 0.0, 5.5), 26, 0.0),    # a slow turn round it, the sun low under the end title
+    (30.0, (-8.0, -22.0, 9.0), (0.0, 0.0, 0.0), 24, 0.0),   # seven years
+    (40.0, (-10.0, -21.0, 8.0), (0.0, 0.0, 0.0), 24, 0.0),  # growth, outward
+    (44.0, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 26, 1.0),      # down to MainWindow
+    (51.0, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 24, 1.0),      # moons tearing off
+    (53.0, (0.0, -9.0, 3.0), (0.0, 0.0, 0.0), 24, 1.0),
+    (56.0, (1.0, -9.0, 15.0), (0.0, 0.0, 0.0), 24, 0.0),     # climbing out, over the plane
+    (64.0, (9.0, -24.0, 10.0), (0.0, 0.0, 0.0), 26, 0.0),    # the whole system
+    (76.0, (22.0, -18.0, 12.0), (0.0, 0.0, 5.5), 26, 0.0),    # a slow turn round it, the sun low under the end title
     (SECONDS, (26.0, -5.0, 10.0), (0.0, 0.0, 5.5), 26, 0.0),
 ]
 
@@ -258,15 +349,16 @@ def cards():
         (15.6, 18.6, "lower", "March 2018", "datahelpers breaks into three"),
         (19.0, 22.2, "lower", "September 2018",
          "QtPass splits off MainWindow: “It compiles, ship it . .”"),
-        (22.6, 25.8, "lower", "2019 – 2025",
+        (22.6, 29.4, "lower", "2019 – 2025",
          f"seven quiet years: {q_classes} classes, {q_lines:,} lines"),
-        (26.6, 32.6, "lower", "spring 2026",
+        (30.6, 36.6, "lower", "spring 2026",
          f"{spring_from:,} lines become {spring_to:,} in three months"),
-        (40.0, 46.6, "lower", "16 – 17 September",
+        (44.0, 50.6, "lower", "16 – 17 September",
          f"{NUMBER.get(len(split), len(split))} classes pulled off in two days"),
-        (47.4, 51.0, "lower", "24 September",
+        (51.4, 55.0, "lower", "24 September",
          "“Comments that say why, once”: MainWindow sheds 461 lines"),
-        (57.0, 63.5, "lower", "today", f"{classes} classes, {lines:,} lines"),
-        (70.0, 83.5, "centre", "QtPass",
+        (61.0, 67.5, "lower", "today",
+         f"{classes} classes, {lines:,} lines, in a belt of {S.TESTS[-1]:,} lines of tests"),
+        (74.0, 87.5, "centre", "QtPass",
          f"{classes} classes · {lines:,} lines · twelve years"),
     ]

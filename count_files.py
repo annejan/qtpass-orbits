@@ -11,6 +11,9 @@ files.json: {"paths": [path, ...], "classes": {basename: ClassName},
              "samples": [{"t": unix, "rev": sha, "subject": s,
                           "files": {path_index: lines}}, ...]}
 tags.json: [[tag, unix], ...] for every v* tag up to REV, oldest first.
+tests.json: [lines of .cpp and .h under tests/ at every sample], the belt.
+titles.json: {rev: pull request title} for the merge commits, whose own
+             subject only says "Merge pull request #224 from ...".
 profiles.json: {basename: [512 mean line lengths, 0..1]}, the planets' bands.
 """
 import json
@@ -52,16 +55,22 @@ class Lines:
 def main():
     log = git("log", "--first-parent", "--reverse", "--format=%H%x09%ct%x09%s", REV)
     lines, paths, index, samples, headers, last_blob = Lines(), [], {}, [], {}, {}
+    tests = []
     for row in log.split("\n"):
         if not row.strip():
             continue
         sha, t, subject = row.split("\t", 2)
         files = {}
+        tests.append(0)
         for entry in git("ls-tree", "-r", sha).split("\n"):
             if not entry:
                 continue
             meta, path = entry.split("\t", 1)
-            if path.startswith("tests/") or not SOURCE.search(path):
+            if not SOURCE.search(path):
+                continue
+            if path.startswith("tests/"):
+                if not path.endswith(".ui"):
+                    tests[-1] += lines(meta.split()[2])
                 continue
             if path not in index:
                 index[path] = len(paths)
@@ -96,6 +105,14 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     json.dump(profiles, open(os.path.join(OUT, "profiles.json"), "w"))
     json.dump({"paths": paths, "samples": samples, "classes": classes}, open(os.path.join(OUT, "files.json"), "w"))
+    json.dump(tests, open(os.path.join(OUT, "tests.json"), "w"))
+    titles = {}
+    for row in git("log", "--first-parent", "--grep=^Merge pull request",
+                   "--format=%H%x09%b%x1e", REV).split("\x1e"):
+        sha, _, body = row.strip().partition("\t")
+        if body.strip():
+            titles[sha[:9]] = body.strip().split("\n")[0].strip()
+    json.dump(titles, open(os.path.join(OUT, "titles.json"), "w"), ensure_ascii=False)
     end = samples[-1]["t"]
     tags = git("for-each-ref", "--sort=creatordate",
                "--format=%(refname:short) %(creatordate:unix)", "refs/tags").split("\n")
